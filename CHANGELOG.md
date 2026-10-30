@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `GET /metrics` serves Prometheus metrics: when the camera last produced a frame, when Obico last accepted one, upload results, and the state and restarts of each component. The README has an example alert.
+
 ## [2.1.0] - 2026-11-13
 
 ### ⚠ Action may be required

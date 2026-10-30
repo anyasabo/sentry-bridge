@@ -48,6 +48,7 @@ The Obico Agent reconnects automatically on WebSocket disconnect using exponenti
 - `GET /api/health/` — detailed per-component status (dashboard use)
 - `GET /api/health/live` — liveness probe (Docker HEALTHCHECK)
 - `GET /api/health/ready` — readiness probe; returns 503 when any critical component has been DOWN for > `HEALTHCHECK_CRITICAL_TIMEOUT_MS` (default 120 s)
+- `GET /metrics` — state and restarts of each component as Prometheus metrics
 
 ---
 
