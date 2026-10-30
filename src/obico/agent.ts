@@ -12,6 +12,7 @@ import {
   printEndEvent,
   isIdleState,
 } from "./types";
+import { recordFrameUpload } from "../lib/metrics";
 import { PrinterStatus, JobInfo } from "../prusalink/types";
 import { FileSizeCache, fileSizeCache } from "../prusalink/file-size-cache";
 import {
@@ -756,6 +757,7 @@ export function createObicoAgent(
       }
       try {
         await frameCb.execute(() => uploadFrame(jpeg));
+        recordFrameUpload(true);
         healthMonitor.setState("obico_frames", HealthState.HEALTHY);
         if (frameUploadFailures >= FRAME_UPLOAD_FAILURE_THRESHOLD) {
           // The health monitor has no info level; WARN keeps the recovery
@@ -768,6 +770,7 @@ export function createObicoAgent(
         }
         frameUploadFailures = 0;
       } catch (err) {
+        recordFrameUpload(false);
         if (++frameUploadFailures === FRAME_UPLOAD_FAILURE_THRESHOLD) {
           const reason = err instanceof Error ? err.message : String(err);
           healthMonitor.pushError(

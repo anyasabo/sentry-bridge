@@ -599,6 +599,31 @@ describe("sendFrame()", () => {
       );
     });
 
+    it("counts attempted uploads by result in the metrics, not breaker-open rejections", async () => {
+      const { metricsRegistry } = await import("../lib/metrics");
+      const read = async (name: string, result?: string) =>
+        (await metricsRegistry.getSingleMetric(name)!.get()).values.find(
+          (v) => v.labels.result === result
+        )!.value;
+      const uploads = "sentry_bridge_frame_uploads_total";
+      const lastSuccess =
+        "sentry_bridge_frame_upload_last_success_timestamp_seconds";
+      const success = await read(uploads, "success");
+      const failure = await read(uploads, "failure");
+      const agent = newAgent();
+
+      const before = Math.floor(Date.now() / 1000);
+      mockFetch.mockResolvedValue(mockResponse(200));
+      await agent.sendFrame(frame);
+      expect(await read(uploads, "success")).toBe(success + 1);
+      expect(await read(lastSuccess)).toBeGreaterThanOrEqual(before);
+
+      await failUntilOpen(agent);
+      await agent.sendFrame(frame).catch(() => {});
+      expect(await read(uploads, "success")).toBe(success + 1);
+      expect(await read(uploads, "failure")).toBe(failure + threshold);
+    });
+
     it("does not count breaker-open rejections as upload failures", async () => {
       jest.useFakeTimers();
       const { healthMonitor } = await import("../lib/health");

@@ -29,6 +29,7 @@
     "node": ">=26"
   },
   "dependencies": {
+    "@prometheus-io/client": "^0.16.1",
     "@types/ws": "^8.18.2",
     "bson": "^7.3.4",
     "digest-fetch": "^3.1.1",

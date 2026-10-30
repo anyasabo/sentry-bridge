@@ -269,6 +269,7 @@ SentryBridge exposes a REST API consumed by the React frontend. The full machine
 | GET    | `/api/health/`               | Detailed health status for all components        |
 | GET    | `/api/health/live`           | Liveness probe (Docker HEALTHCHECK)              |
 | GET    | `/api/health/ready`          | Readiness probe (503 if critical component DOWN) |
+| GET    | `/metrics`                   | Prometheus metrics                               |
 | GET    | `/api/boot-checks`           | Last startup/on-demand check results             |
 | POST   | `/api/boot-checks`           | Re-run startup checks                            |
 | GET    | `/api/config`                | Read current configuration (secrets masked)      |

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `GET /metrics` serves Prometheus metrics: when the camera last produced a frame, when Obico last accepted one, upload results, and the state and restarts of each component. The README has an example alert.
+
 ### Fixed
 
 - Obico now records how a print ended. The bridge sends `PrintDone`, `PrintCancelled` or `PrintFailed` when the printer reports FINISHED, STOPPED or ERROR. A cancelled or failed print now shows as cancelled in Obico; before, every print showed as finished. Obico also saves the print time of finished and cancelled prints.
