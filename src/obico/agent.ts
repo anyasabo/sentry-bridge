@@ -9,6 +9,7 @@ import {
   HttpFetcher,
   PrusaLinkCommandDispatcher,
   buildStatusMessage,
+  printEndEvent,
   isIdleState,
 } from "./types";
 import { PrinterStatus, JobInfo } from "../prusalink/types";
@@ -691,6 +692,24 @@ export function createObicoAgent(
         activePrintFileId,
         isActiveState ? printStartTsFor(effectiveJob) : null
       );
+
+      // The first end state of a print that Obico still tracks carries the
+      // print's own ts and the end event, so Obico closes it as done,
+      // cancelled or failed. The ticks after it send -1, which Obico ignores
+      // once no print is current.
+      const endEvent = printEndEvent(status.state);
+      const endingJob = job ?? cachedJob;
+      if (
+        endEvent !== null &&
+        printStart &&
+        !printStart.ended &&
+        (endingJob === null || endingJob.id === printStart.jobId)
+      ) {
+        msg.current_print_ts = printStart.ts;
+        msg.event = { event_type: endEvent };
+        printStart = { ...printStart, ended: true };
+        printStartStore.save(printStart);
+      }
       const json = JSON.stringify(msg);
 
       if (isFinishingOrFinished) {

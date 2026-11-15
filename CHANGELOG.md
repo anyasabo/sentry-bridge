@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Obico now records how a print ended. The bridge sends `PrintDone`, `PrintCancelled` or `PrintFailed` when the printer reports FINISHED, STOPPED or ERROR, so a cancelled print shows as cancelled and Obico keeps its final statistics. Before, Obico force-closed every print as finished and logged `current_print_ts=-1 received when current print is still active`.
+
 ## [2.1.0] - 2026-11-13
 
 ### ⚠ Action may be required
