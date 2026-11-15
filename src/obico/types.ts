@@ -124,6 +124,26 @@ export interface ObicoAgent {
   setJanusUrl(url: string): void;
 }
 
+// The Obico event that ends a print, for the printer state that follows it.
+// Without an event, the -1 that follows makes Obico close every print as
+// finished, also a cancelled one. Obico records PrintFailed as cancelled too.
+// On PrintDone and PrintCancelled it also saves the print time and filament use
+// (backend/api/octoprint_messages.py).
+export function printEndEvent(
+  state: string
+): "PrintDone" | "PrintCancelled" | "PrintFailed" | null {
+  switch (state) {
+    case "FINISHED":
+      return "PrintDone";
+    case "STOPPED":
+      return "PrintCancelled";
+    case "ERROR":
+      return "PrintFailed";
+    default:
+      return null;
+  }
+}
+
 // READY = idle with a print prepared ("ready to print"), not printing.
 // STOPPED = a print was cancelled; the printer is idle again.
 export function isIdleState(state: string): boolean {

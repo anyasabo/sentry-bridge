@@ -7,7 +7,7 @@ export interface PrintStart {
   jobId: number;
   /** Unix seconds; sent to Obico as current_print_ts. */
   ts: number;
-  /** Set once -1 was sent: Obico refuses this ts again, so the job id needs a new one. */
+  /** Set once an end event or -1 was sent: Obico refuses this ts again, so the job id needs a new one. */
   ended?: boolean;
 }
 

@@ -1740,6 +1740,58 @@ describe("Print passthru commands", () => {
     }, 400);
   });
 
+  it("keeps the file id and progress on the status that closes a cancelled print", (done) => {
+    mockFetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      arrayBuffer: () => Promise.resolve(Buffer.from("gcode").buffer),
+    } as unknown as Response);
+    const agent = makeAgent();
+    const received: string[] = [];
+    wss.on("connection", (ws) => {
+      ws.on("message", (data) => received.push(data.toString()));
+      setTimeout(() => {
+        ws.send(
+          JSON.stringify({
+            passthru: {
+              target: "file_downloader",
+              func: "download",
+              ref: "R9",
+              args: [
+                {
+                  url: `http://localhost:${port}/f.gcode`,
+                  safe_filename: "f.gcode",
+                  id: 42,
+                  filename: "f.gcode",
+                },
+              ],
+            },
+          })
+        );
+      }, 50);
+    });
+    agent.connect();
+
+    setTimeout(() => {
+      agent.sendStatus(printingStatus, activeJob);
+      agent.sendStatus({ ...idleStatus, state: "STOPPED" }, null);
+      // The next print starts before the bridge sees another idle status.
+      agent.sendStatus(printingStatus, { ...activeJob, id: 2 });
+      setTimeout(() => {
+        const msgs = received.map((m) => JSON.parse(m)).filter((m) => m.status);
+        agent.disconnect();
+        expect(msgs).toHaveLength(3);
+        expect(msgs[1].event).toEqual({ event_type: "PrintCancelled" });
+        expect(msgs[1].status.job.file).toEqual(msgs[0].status.job.file);
+        expect(msgs[1].status.job.file.obico_g_code_file_id).toBe(42);
+        expect(msgs[1].status.progress.completion).toBe(activeJob.progress);
+        expect(msgs[1].status.progress.printTime).toBe(activeJob.timePrinting);
+        expect(msgs[2].status.job.file.obico_g_code_file_id).toBeNull();
+        done();
+      }, 100);
+    }, 400);
+  });
+
   // Test 8 (PRINT-04 Reset bei IDLE): activePrintFileId reset to null on IDLE
   it("PRINT-04: activePrintFileId reset to null when printer becomes IDLE", (done) => {
     mockFetch.mockResolvedValue({
@@ -2249,13 +2301,19 @@ describe("FINISHING state handling", () => {
             // Second message (FINISHED) must carry job context from cache
             const finishedMsg = statusMsgs[1];
             expect(finishedMsg.status.state.flags.ready).toBe(true); // #144
-            expect(finishedMsg.current_print_ts).toBe(-1); // Print Done signal
+            // Print Done: the print's own ts with the event, so Obico closes it
+            // as done instead of force-closing it on -1.
+            expect(finishedMsg.current_print_ts).toBe(
+              statusMsgs[0].current_print_ts
+            );
+            expect(finishedMsg.event).toEqual({ event_type: "PrintDone" });
             expect(finishedMsg.status.job.file.name).toBe("test_0.2mm.gcode"); // from cachedJob
             expect(finishedMsg.status.job.file.path).toBe("/usb/test.gcode");
 
             // Third message (IDLE) must have current_print_ts === -1 and no job name
             const idleMsg = statusMsgs[2];
             expect(idleMsg.current_print_ts).toBe(-1);
+            expect(idleMsg.event).toBeUndefined();
             expect(idleMsg.status.job.file.name).toBeNull();
 
             agent.disconnect();
@@ -2332,10 +2390,18 @@ describe("FINISHING state handling", () => {
             expect(statusMsgs.length).toBeGreaterThanOrEqual(7);
 
             // All 5 FINISHED messages (indexes 1-5) must carry cachedJob filename
+            // Only the first FINISHED poll carries the print's ts and PrintDone.
+            expect(statusMsgs[1].current_print_ts).toBe(
+              statusMsgs[0].current_print_ts
+            );
+            expect(statusMsgs[1].event).toEqual({ event_type: "PrintDone" });
             for (let i = 1; i <= 5; i++) {
               const msg = statusMsgs[i];
               expect(msg.status.state.flags.ready).toBe(true); // #144
-              expect(msg.current_print_ts).toBe(-1);
+              if (i > 1) {
+                expect(msg.current_print_ts).toBe(-1);
+                expect(msg.event).toBeUndefined();
+              }
               expect(msg.status.job.file.name).toBe("multiconnect_0.2mm.gcode");
               expect(msg.status.job.file.path).toBe("/usb/multiconnect.gcode");
             }
@@ -2393,7 +2459,11 @@ describe("current_print_ts", () => {
     wss.close(done);
   });
 
-  type Received = { current_print_ts: number | null; file: string | null };
+  type Received = {
+    current_print_ts: number | null;
+    file: string | null;
+    event: string | null;
+  };
 
   // One agent (one run of the bridge): connect, send each status, and return
   // every status message Obico received.
@@ -2418,6 +2488,7 @@ describe("current_print_ts", () => {
         received.push({
           current_print_ts: msg.current_print_ts,
           file: msg.status.job.file.name,
+          event: msg.event?.event_type ?? null,
         });
     });
     await new Promise((r) => setTimeout(r, 20));
@@ -2504,12 +2575,13 @@ describe("current_print_ts", () => {
     ).toEqual([1_700_000_000, null, 1_700_000_000]);
   });
 
-  it("ends the print with -1 and gives the next print its own start time", async () => {
+  it("ends the print with PrintDone, then -1, and gives the next print its own start time", async () => {
     const store = memoryStore();
     mockNow(1_700_000_000);
     const first = await tsOf(store, [
       [printingStatus, job41],
       [finishedStatus, null],
+      [idleStatus, null],
     ]);
     mockNow(1_700_000_600);
     const second = await tsOf(store, [
@@ -2518,13 +2590,14 @@ describe("current_print_ts", () => {
     ]);
     expect([...first, ...second]).toEqual([
       1_700_000_000,
+      1_700_000_000,
       -1,
       null,
       1_700_000_600,
     ]);
   });
 
-  it("gives the same job id a new start time once its print was ended with -1", async () => {
+  it("gives the same job id a new start time once its print was ended", async () => {
     const store = memoryStore();
     const errorStatus: PrinterStatus = { ...idleStatus, state: "ERROR" };
     mockNow(1_700_000_000);
@@ -2540,7 +2613,9 @@ describe("current_print_ts", () => {
     // After a restart, the same job continues: Obico refuses the ended ts.
     mockNow(1_700_000_120);
     const second = await tsOf(store, [[printingStatus, job41]]);
-    expect([...first, ...second]).toEqual([1_700_000_000, -1, 1_700_000_120]);
+    expect([...first, ...second]).toEqual([
+      1_700_000_000, 1_700_000_000, 1_700_000_120,
+    ]);
     expect(store.saved[store.saved.length - 1]).toEqual({
       jobId: 41,
       ts: 1_700_000_120,
@@ -2558,7 +2633,7 @@ describe("current_print_ts", () => {
     mockNow(1_700_000_300);
     // Panel dialog after the print: /api/v1/job still reports the finished job.
     const second = await tsOf(store, [[attentionStatus, finishedJob41]]);
-    expect([...first, ...second]).toEqual([1_700_000_000, -1, null]);
+    expect([...first, ...second]).toEqual([1_700_000_000, 1_700_000_000, null]);
     expect(store.saved).toHaveLength(2);
   });
 
@@ -2582,6 +2657,74 @@ describe("current_print_ts", () => {
     expect(store.saved).toEqual([
       { jobId: 41, ts: 1_700_000_000 },
       { jobId: 41, ts: 1_700_000_000, ended: true },
+    ]);
+  });
+
+  async function eventsOf(
+    store: PrintStartStore,
+    statuses: Array<[PrinterStatus, JobInfo | null]>
+  ): Promise<Array<[number | null, string | null]>> {
+    return (await run(store, statuses)).map((m) => [
+      m.current_print_ts,
+      m.event,
+    ]);
+  }
+
+  it.each([
+    ["FINISHED", "PrintDone"],
+    ["STOPPED", "PrintCancelled"],
+    ["ERROR", "PrintFailed"],
+  ] as const)(
+    "closes the print in Obico with an event on %s, one time",
+    async (state, event) => {
+      const store = memoryStore();
+      const endStatus: PrinterStatus = { ...idleStatus, state };
+      mockNow(1_700_000_000);
+      expect(
+        await eventsOf(store, [
+          [printingStatus, job41],
+          [endStatus, null],
+          [endStatus, null],
+          [idleStatus, null],
+        ])
+      ).toEqual([
+        [1_700_000_000, null],
+        [1_700_000_000, event],
+        [-1, null],
+        [-1, null],
+      ]);
+    }
+  );
+
+  it("sends the event after a restart if the stored print was not ended", async () => {
+    const store = memoryStore({ jobId: 41, ts: 1_700_000_000 });
+    expect(await eventsOf(store, [[finishedStatus, null]])).toEqual([
+      [1_700_000_000, "PrintDone"],
+    ]);
+    expect(store.saved).toEqual([
+      { jobId: 41, ts: 1_700_000_000, ended: true },
+    ]);
+  });
+
+  it("sends no event for a finished job that is not the stored print", async () => {
+    const store = memoryStore({ jobId: 41, ts: 1_700_000_000 });
+    const finishedJob42: JobInfo = { ...job42, state: "FINISHED" };
+    expect(await eventsOf(store, [[finishedStatus, finishedJob42]])).toEqual([
+      [-1, null],
+    ]);
+  });
+
+  it("sends no event when the print ends through IDLE", async () => {
+    const store = memoryStore();
+    mockNow(1_700_000_000);
+    expect(
+      await eventsOf(store, [
+        [printingStatus, job41],
+        [idleStatus, null],
+      ])
+    ).toEqual([
+      [1_700_000_000, null],
+      [-1, null],
     ]);
   });
 
