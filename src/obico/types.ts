@@ -16,6 +16,25 @@ export interface HttpFetcher {
   fetch(url: string, options?: RequestInit): Promise<Response>;
 }
 
+/** Obico events that report how a print ended. */
+export type PrintEndEvent = "PrintDone" | "PrintCancelled" | "PrintFailed";
+
+// The Obico event for each printer state that follows a print.
+// Without an event, the -1 that follows makes Obico close every print as
+// finished, also a cancelled one. Obico records PrintFailed as cancelled too.
+// After PrintCancelled, Obico keeps the print open until that -1.
+// On PrintDone and PrintCancelled it also saves the print time
+// (backend/api/octoprint_messages.py).
+// Current Buddy firmware does not report ERROR in /api/v1/status; it is mapped
+// for other firmware.
+export const PRINT_END_EVENTS: Partial<
+  Record<PrinterStatus["state"], PrintEndEvent>
+> = {
+  FINISHED: "PrintDone",
+  STOPPED: "PrintCancelled",
+  ERROR: "PrintFailed",
+};
+
 export interface PrinterStatusMessage {
   current_print_ts: number | null;
   settings?: {
@@ -85,7 +104,7 @@ export interface PrinterStatusMessage {
       streamRatio: string;
     }>;
   };
-  event?: { event_type: string };
+  event?: { event_type: PrintEndEvent };
 }
 
 export interface PrusaLinkCommandDispatcher {

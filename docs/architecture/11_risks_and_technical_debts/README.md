@@ -20,4 +20,4 @@
 | TD-03 | No config schema validation at startup                        | Malformed `config.json` causes cryptic startup failure      | Medium                   |
 | TD-05 | No structured logging (JSON)                                  | Harder to integrate with log aggregation tools (Loki, etc.) | Low                      |
 | TD-06 | Layer count / Z-height not available from PrusaLink           | Obico shows no layer progress — requires G-code parsing     | Low — separate issue #80 |
-| TD-07 | `cachedJob` fallback for FINISHED/FINISHING state is implicit | Logic depends on timing; may fail on very fast printers     | Low — monitored          |
+| TD-07 | `cachedJob` fallback for FINISHING and end states is implicit | Logic depends on timing; may fail on very fast printers     | Low — monitored          |

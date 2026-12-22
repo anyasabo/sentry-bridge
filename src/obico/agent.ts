@@ -9,6 +9,7 @@ import {
   HttpFetcher,
   PrusaLinkCommandDispatcher,
   buildStatusMessage,
+  PRINT_END_EVENTS,
   isIdleState,
 } from "./types";
 import { PrinterStatus, JobInfo } from "../prusalink/types";
@@ -676,13 +677,18 @@ export function createObicoAgent(
       const shouldResetAfterSend =
         isIdleState(status.state) && (wasActiveState || wasFinishingState);
 
-      // During FINISHING or FINISHED, use cached job if no fresh job available
-      const effectiveJob = job ?? (isFinishingOrFinished ? cachedJob : null);
+      // The first end state of a print that Obico still tracks carries the
+      // print's own ts and the end event, so Obico records it as done or
+      // cancelled. The ticks after it send -1 again.
+      const isTracked =
+        printStart !== null &&
+        !printStart.ended &&
+        (cachedJob === null || cachedJob.id === printStart.jobId);
+      const endEvent = isTracked ? PRINT_END_EVENTS[status.state] : undefined;
 
-      // Reset fileId only on true idle/stopped — not FINISHED/FINISHING (preserve for the finishing status message)
-      if (isIdleState(status.state) && activePrintFileId !== null) {
-        activePrintFileId = null;
-      }
+      // While the print ends, use cached job if no fresh job available
+      const effectiveJob =
+        job ?? (isFinishingOrFinished || endEvent ? cachedJob : null);
 
       const msg = buildStatusMessage(
         status,
@@ -691,6 +697,17 @@ export function createObicoAgent(
         activePrintFileId,
         isActiveState ? printStartTsFor(effectiveJob) : null
       );
+
+      // Reset fileId only on true idle/stopped — not FINISHED/FINISHING, and only
+      // after the message is built: Obico copies the id on the end event, also null,
+      // to the print.
+      if (isIdleState(status.state)) activePrintFileId = null;
+
+      const endsPrint = msg.current_print_ts === -1;
+      if (endEvent && printStart) {
+        msg.current_print_ts = printStart.ts;
+        msg.event = { event_type: endEvent };
+      }
       const json = JSON.stringify(msg);
 
       if (isFinishingOrFinished) {
@@ -709,9 +726,9 @@ export function createObicoAgent(
       );
       ws.send(json);
 
-      // -1 ends the print in Obico, which then refuses its ts ("re-surrected").
+      // Obico refuses the ts of an ended print ("re-surrected").
       // Remember that, so the same job id gets a new ts if it shows up active again.
-      if (msg.current_print_ts === -1 && printStart && !printStart.ended) {
+      if (endsPrint && printStart && !printStart.ended) {
         printStart = { ...printStart, ended: true };
         printStartStore.save(printStart);
       }
