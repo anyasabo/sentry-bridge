@@ -63,7 +63,7 @@ export function createObicoAgent(
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let disconnecting = false;
   let activePrintFileId: number | null = null;
-  let lastPrintState: string | null = null;
+  let lastPrintState: PrinterStatus["state"] | null = null;
   let cachedJob: JobInfo | null = null;
   let printStart = printStartStore.load();
 

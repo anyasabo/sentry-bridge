@@ -145,7 +145,7 @@ export interface ObicoAgent {
 
 // READY = idle with a print prepared ("ready to print"), not printing.
 // STOPPED = a print was cancelled; the printer is idle again.
-export function isIdleState(state: string): boolean {
+export function isIdleState(state: PrinterStatus["state"]): boolean {
   return state === "IDLE" || state === "READY" || state === "STOPPED";
 }
 
